@@ -15,6 +15,55 @@ To be clear about the name: this is a read-only semantic product search service.
 5. If the context does not contain the answer, the model is instructed to say it does not have that information in the product catalog.
 6. The model reply is returned as JSON.
 
+## System design
+
+### Architecture
+
+```mermaid
+flowchart TD
+    Client[Client / Frontend] -->|POST /search/ai| API[Express API Server]
+
+    subgraph Backend[Backend]
+        API --> SearchRoute[POST /search/ai]
+        SearchRoute --> Embedding[Google Gemini Embedding Model]
+        SearchRoute --> QdrantSearch[Qdrant Similarity Search]
+        QdrantSearch --> Context[Build Product Context]
+        Context --> GeminiChat[Google Gemini Chat Model]
+        GeminiChat --> Response[AI Response JSON]
+    end
+
+    subgraph DataLayer[Data Layer]
+        Products[fake_products.json] --> Chunk[chunkArray.js]
+        Chunk --> Seed[Seeding Function]
+        Seed --> Mongo[(MongoDB products)]
+        Seed --> Qdrant[(Qdrant Vector DB)]
+    end
+
+    QdrantSearch --> Qdrant
+    API --> Mongo
+    Response --> Client
+```
+
+### Main Components
+
+- **Express Server**: Handles API routes and JSON request/response.
+- **MongoDB**: Stores product records in the `store_agent.products` collection.
+- **Qdrant**: Stores product embeddings for semantic search.
+- **LangChain**: Connects the embedding model, Qdrant vector store, and chat model.
+- **Google Gemini Embedding**: Converts product text and user questions into vectors.
+- **Google Gemini Chat**: Generates the final answer from retrieved product context.
+- **Seeding Function**: Reads `fake_products.json`, splits products into batches of 50, inserts each batch into MongoDB, and sends the same batch to Qdrant after converting each record into a document format.
+
+### Request Flow
+
+1. Client sends a product-related question.
+2. API receives the question through `POST /search/ai`.
+3. Qdrant performs similarity search using embeddings.
+4. Top 5 matching products are retrieved.
+5. Product details are formatted as context.
+6. Gemini generates an answer using only that context.
+7. API returns the answer as JSON.
+
 ## Tech stack
 
 - Node.js with ES modules and Express 5
